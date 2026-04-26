@@ -19,16 +19,29 @@ Test Factory to make fake objects for testing
 """
 import factory
 from factory.fuzzy import FuzzyChoice, FuzzyDecimal
+
 from service.models import Product, Category
 
 
 class ProductFactory(factory.Factory):
-    """Creates fake products for testing"""
-
     class Meta:
-        """Maps factory to data model"""
-
         model = Product
 
-    id = factory.Sequence(lambda n: n)
+    id = factory.Sequence(lambda n: n + 1)
+
+    name = factory.Faker("word")
+    description = factory.Faker("sentence")
+
+    price = FuzzyDecimal(1.0, 100.0)
+
+    available = FuzzyChoice([True, False])
+
+    category = FuzzyChoice([
+        Category.UNKNOWN,
+        Category.CLOTHS,
+        Category.FOOD,
+        Category.HOUSEWARES,
+        Category.AUTOMOTIVE,
+        Category.TOOLS
+    ])
    ## Add code to create Fake Products 

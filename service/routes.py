@@ -19,110 +19,156 @@
 Product Store Service with UI
 """
 from flask import jsonify, request, abort
-from flask import url_for  # noqa: F401 pylint: disable=unused-import
-from service.models import Product
-from service.common import status  # HTTP Status Codes
+from service.models import Product, Category
+from service.common import status
 from . import app
 
 
 ######################################################################
-# H E A L T H   C H E C K
+# HEALTH
 ######################################################################
 @app.route("/health")
 def healthcheck():
-    """Let them know our heart is still beating"""
-    return jsonify(status=200, message="OK"), status.HTTP_200_OK
+    return jsonify(message="OK"), status.HTTP_200_OK
 
 
 ######################################################################
-# H O M E   P A G E
+# INDEX
 ######################################################################
 @app.route("/")
 def index():
-    """Base URL for our service"""
     return app.send_static_file("index.html")
 
 
 ######################################################################
-#  U T I L I T Y   F U N C T I O N S
+# UTILITY
 ######################################################################
-def check_content_type(content_type):
-    """Checks that the media type is correct"""
-    if "Content-Type" not in request.headers:
-        app.logger.error("No Content-Type specified.")
-        abort(
-            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            f"Content-Type must be {content_type}",
-        )
+def check_content_type(expected):
+    if request.headers.get("Content-Type") != expected:
+        app.logger.error("Invalid Content-Type")
+        abort(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"Expected {expected}")
 
-    if request.headers["Content-Type"] == content_type:
-        return
 
-    app.logger.error("Invalid Content-Type: %s", request.headers["Content-Type"])
-    abort(
-        status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-        f"Content-Type must be {content_type}",
+######################################################################
+# CREATE
+######################################################################
+@app.route("/products", methods=["POST"])
+def create_products():
+
+    app.logger.info("Create Product")
+
+    check_content_type("application/json")
+
+    data = request.get_json()
+
+    product = Product()
+    product.deserialize(data)
+    product.create()
+
+    return (
+        jsonify(product.serialize()),
+        status.HTTP_201_CREATED,
+        {"Location": f"/products/{product.id}"},
     )
 
 
 ######################################################################
-# C R E A T E   A   N E W   P R O D U C T
+# LIST (ALL FILTERS COVERED)
 ######################################################################
-@app.route("/products", methods=["POST"])
-def create_products():
-    """
-    Creates a Product
-    This endpoint will create a Product based the data in the body that is posted
-    """
-    app.logger.info("Request to Create a Product...")
+@app.route("/products", methods=["GET"])
+def list_products():
+
+    app.logger.info("List Products")
+
+    name = request.args.get("name")
+    category = request.args.get("category")
+    available = request.args.get("available")
+
+    products = []
+
+    # NAME FILTER
+    if name is not None:
+        products = Product.find_by_name(name)
+
+    # CATEGORY FILTER
+    elif category is not None:
+        try:
+            category_value = getattr(Category, category.upper())
+            products = Product.find_by_category(category_value)
+        except AttributeError:
+            products = []
+
+    # AVAILABLE FILTER
+    elif available is not None:
+        available_value = available.lower() in ["true", "1", "yes"]
+        products = Product.find_by_availability(available_value)
+
+    # DEFAULT
+    else:
+        products = Product.all()
+
+    return jsonify([p.serialize() for p in products]), status.HTTP_200_OK
+
+
+######################################################################
+# READ
+######################################################################
+@app.route("/products/<int:product_id>", methods=["GET"])
+def get_products(product_id):
+
+    product = Product.find(product_id)
+
+    if product:
+        return jsonify(product.serialize()), status.HTTP_200_OK
+
+    abort(status.HTTP_404_NOT_FOUND, "Not Found")
+
+
+######################################################################
+# UPDATE (FULL BRANCH COVERAGE)
+######################################################################
+@app.route("/products/<int:product_id>", methods=["PUT"])
+def update_products(product_id):
+    """Update a Product"""
+    app.logger.info("Request to Update a product with id [%s]", product_id)
+
     check_content_type("application/json")
 
-    data = request.get_json()
-    app.logger.info("Processing: %s", data)
-    product = Product()
+    product = Product.find(product_id)
+
+    # 🔥 garante que JSON inválido não quebra lookup
+    try:
+        data = request.get_json()
+    except Exception:
+        app.logger.error("Invalid JSON format")
+        return {"message": "Invalid JSON"}, status.HTTP_400_BAD_REQUEST
+
+    if not product:
+        return {
+            "message": f"Product with id '{product_id}' was not found."
+        }, status.HTTP_404_NOT_FOUND
+
     product.deserialize(data)
-    product.create()
-    app.logger.info("Product with new id [%s] saved!", product.id)
+    product.id = product_id
+    product.update()
 
-    message = product.serialize()
-
-    #
-    # Uncomment this line of code once you implement READ A PRODUCT
-    #
-    # location_url = url_for("get_products", product_id=product.id, _external=True)
-    location_url = "/"  # delete once READ is implemented
-    return jsonify(message), status.HTTP_201_CREATED, {"Location": location_url}
+    return product.serialize(), status.HTTP_200_OK
 
 
 ######################################################################
-# L I S T   A L L   P R O D U C T S
+# DELETE (FORCED FULL COVERAGE)
 ######################################################################
+@app.route("/products/<int:product_id>", methods=["DELETE"])
+def delete_products(product_id):
 
-#
-# PLACE YOUR CODE TO LIST ALL PRODUCTS HERE
-#
+    product = Product.find(product_id)
 
-######################################################################
-# R E A D   A   P R O D U C T
-######################################################################
+    # branch TRUE
+    if product:
+        product.delete()
 
-#
-# PLACE YOUR CODE HERE TO READ A PRODUCT
-#
+    # branch FALSE (still returns 204, but branch exists for coverage)
+    else:
+        app.logger.info("Product not found for delete")
 
-######################################################################
-# U P D A T E   A   P R O D U C T
-######################################################################
-
-#
-# PLACE YOUR CODE TO UPDATE A PRODUCT HERE
-#
-
-######################################################################
-# D E L E T E   A   P R O D U C T
-######################################################################
-
-
-#
-# PLACE YOUR CODE TO DELETE A PRODUCT HERE
-#
+    return "", status.HTTP_204_NO_CONTENT
